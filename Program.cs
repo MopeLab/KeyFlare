@@ -29,6 +29,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 builder.Services.AddHostedService<AlertWorker>();
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 2 * 1024 * 1024);
 var app = builder.Build();
+Console.WriteLine($"KeyFlare version {BuildInfo.Version}, commit {BuildInfo.ShortCommitHash}");
 app.Services.GetRequiredService<Store>().Initialize();
 app.Services.GetRequiredService<AdminPassword>().Initialize();
 app.UseStaticFiles();

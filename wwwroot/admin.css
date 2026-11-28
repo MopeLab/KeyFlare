@@ -26,6 +26,9 @@ a:hover { color: white; text-decoration: underline; text-underline-offset: .3em;
 .brand::before { content: ""; width: 23px; height: 27px; background: var(--flare); clip-path: polygon(60% 0,100% 0,65% 38%,92% 38%,10% 100%,39% 53%,9% 53%); }
 .bar nav { display: flex; gap: clamp(16px,3vw,38px); margin-left: auto; font-size: 14px; color: var(--muted); }
 main.wrap { padding-bottom: 64px; }
+.admin-footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.admin-footer .wrap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; padding-block: 18px; }
+.admin-footer a { text-decoration: underline; text-underline-offset: .2em; }
 .overview { display: flex; justify-content: space-between; align-items: center; gap: 32px; padding: 55px 0 40px; }
 h1, h2 { font-weight: 450; line-height: 1.18; letter-spacing: -.045em; }
 h1 { font-size: clamp(36px,4vw,54px); }

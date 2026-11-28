@@ -92,6 +92,14 @@
         </section>
     </div>
 </main>
+<footer class="admin-footer">
+    <div class="wrap">
+        <span>KeyFlare</span>
+        <a href="https://github.com/MopeLab/KeyFlare">GitHub 仓库</a>
+        <span>版本 <code>@KeyFlare.BuildInfo.Version</code></span>
+        <span>提交 <code>@KeyFlare.BuildInfo.ShortCommitHash</code></span>
+    </div>
+</footer>
 @foreach (var modal in new[] { ("key-dialog","密钥详情"), ("hit-dialog","调用详情") })
 {
     <dialog id="@modal.Item1" aria-label="@modal.Item2">
