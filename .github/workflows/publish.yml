@@ -30,7 +30,8 @@ jobs:
           dotnet-version: '11.0.x'
 
       - name: Publish framework-dependent application
-        run: dotnet publish KeyFlare.csproj -c Release -r ${{ matrix.rid }} --self-contained false -o "${{ runner.temp }}/publish"
+        shell: pwsh
+        run: dotnet publish KeyFlare.csproj -c Release -r ${{ matrix.rid }} --self-contained false -o "${{ runner.temp }}/publish" "-p:SourceRevisionId=$env:GITHUB_SHA"
 
       - name: Upload publish directory
         uses: actions/upload-artifact@v7
@@ -57,7 +58,7 @@ jobs:
           persist-credentials: false
 
       - name: Build container
-        run: docker build --platform linux/amd64 --tag "$IMAGE:$GITHUB_SHA" .
+        run: docker build --platform linux/amd64 --build-arg SOURCE_REVISION_ID="$GITHUB_SHA" --tag "$IMAGE:$GITHUB_SHA" .
 
       - name: Verify SQLite initialization with both mount types
         run: |
