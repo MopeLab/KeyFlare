@@ -9,37 +9,39 @@ public static class ModelApi
 
     public static void MapModelApi(this WebApplication app)
     {
+        var clientIps = new ClientIpResolver(app.Configuration);
         app.MapGet("/v1/models", async (HttpContext c, Store store) =>
         {
             if (c.Request.Headers.ContainsKey("x-goog-api-key") || c.Request.Query.ContainsKey("key"))
-                return await GeminiModels(c, store);
+                return await GeminiModels(c, store, clientIps);
             bool claude = c.Request.Headers.ContainsKey("x-api-key") || c.Request.Headers.ContainsKey("anthropic-version");
             var protocol = claude ? Claude : OpenAI;
-            if (await Record(c, store, protocol, false) is null) return Error(protocol, 401);
+            if (await Record(c, store, clientIps, protocol, false) is null) return Error(protocol, 401);
             return claude
                 ? Results.Json(new { data = new[] { new { id = "claude-sonnet-4-5", type = "model", display_name = "Claude Sonnet", created_at = "2025-09-29T00:00:00Z" } }, has_more = false, first_id = "claude-sonnet-4-5", last_id = "claude-sonnet-4-5" })
                 : Results.Json(new { @object = "list", data = new[] { new { id = "gpt-4o", @object = "model", created = 0, owned_by = "openai" } } });
         });
-        app.MapPost("/v1/chat/completions", (HttpContext c, Store s) => Generate(c, s, OpenAI, "/v1/chat/completions"));
-        app.MapPost("/v1/responses", (HttpContext c, Store s) => Generate(c, s, OpenAI, "/v1/responses"));
-        app.MapPost("/v1/messages", (HttpContext c, Store s) => Generate(c, s, Claude, "/v1/messages"));
+        app.MapPost("/v1/chat/completions", (HttpContext c, Store s) => Generate(c, s, clientIps, OpenAI, "/v1/chat/completions"));
+        app.MapPost("/v1/responses", (HttpContext c, Store s) => Generate(c, s, clientIps, OpenAI, "/v1/responses"));
+        app.MapPost("/v1/messages", (HttpContext c, Store s) => Generate(c, s, clientIps, Claude, "/v1/messages"));
         foreach (var version in new[] { "v1", "v1beta" })
         {
             var models = "/" + version + "/models";
-            if (version == "v1beta") app.MapGet(models, (HttpContext c, Store s) => GeminiModels(c, s));
+            if (version == "v1beta") app.MapGet(models, (HttpContext c, Store s) => GeminiModels(c, s, clientIps));
             foreach (var method in new[] { "generateContent", "streamGenerateContent" })
             {
                 var route = models + "/{model}:" + method;
-                app.MapPost(route, (HttpContext c, Store s) => Generate(c, s, Gemini, route));
+                app.MapPost(route, (HttpContext c, Store s) => Generate(c, s, clientIps, Gemini, route));
             }
         }
     }
 
-    private static async Task<IResult> GeminiModels(HttpContext c, Store s) => await Record(c, s, Gemini, false) is not null
+    private static async Task<IResult> GeminiModels(HttpContext c, Store s, ClientIpResolver clientIps) =>
+        await Record(c, s, clientIps, Gemini, false) is not null
         ? Results.Json(new { models = new[] { new { name = "models/gemini-2.5-flash", displayName = "Gemini Flash", supportedGenerationMethods = new[] { "generateContent", "streamGenerateContent" } } } })
         : Error(Gemini, 403);
 
-    private static async Task<(RequestCapture Capture, JsonElement Json)?> Record(HttpContext c, Store s, string protocol, bool generate)
+    private static async Task<(RequestCapture Capture, JsonElement Json)?> Record(HttpContext c, Store s, ClientIpResolver clientIps, string protocol, bool generate)
     {
         var bearer = c.Request.Headers.Authorization.ToString();
         string secret = protocol switch
@@ -50,7 +52,7 @@ public static class ModelApi
             _ => ""
         };
         if (!s.IsActive(secret)) return null;
-        var data = await RequestCapture.Read(c);
+        var data = await RequestCapture.Read(c, clientIps);
         return s.Record(secret, protocol, c.Request.Path.Value!, generate, data.Capture) ? data : null;
     }
 
@@ -67,9 +69,9 @@ public static class ModelApi
         return Results.Json(body, statusCode: code);
     }
 
-    private static async Task<IResult> Generate(HttpContext c, Store s, string protocol, string route)
+    private static async Task<IResult> Generate(HttpContext c, Store s, ClientIpResolver clientIps, string protocol, string route)
     {
-        if (await Record(c, s, protocol, true) is not { } data) return Error(protocol, protocol == Gemini ? 403 : 401);
+        if (await Record(c, s, clientIps, protocol, true) is not { } data) return Error(protocol, protocol == Gemini ? 403 : 401);
         var body = data.Json;
         if (body.ValueKind != JsonValueKind.Object) return Error(protocol, 400);
         var model = data.Capture.Model;

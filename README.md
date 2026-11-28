@@ -50,7 +50,7 @@ docker run -d --name keyflare --restart unless-stopped -p 127.0.0.1:5000:8080 \
 
 ### Cloudflare CDN → Nginx → KeyFlare：透传客户端 IP
 
-以下示例假设 Cloudflare 直接回源到 Nginx，Nginx 与 KeyFlare 位于同一台机器，KeyFlare 监听 `127.0.0.1:5000`。配置完成后，可在调用详情的 **原始请求头 → X-Real-IP** 查看访客公网 IP。当前版本的「连接来源 IP」和「客户端 IP」在此拓扑下均显示 Nginx 的回环地址。
+以下示例假设 Cloudflare 直接回源到 Nginx，Nginx 与 KeyFlare 位于同一台机器，KeyFlare 只通过 `127.0.0.1:5000` 提供服务。调用详情的「连接来源 IP」记录 KeyFlare 直接看到的地址，「客户端 IP」按可信转发头解析。
 
 1. 为公开域名启用 Cloudflare 代理（橙云），保留 `CF-Connecting-IP` 请求头。要保留原始 IPv6 地址，请将 **Pseudo IPv4** 设为 **Off** 或 **Add Header**；**Overwrite Headers** 会将该头替换为伪 IPv4。[Cloudflare 请求头说明](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip)
 2. 确认 Nginx 启用了 `http_realip_module`（可用 `nginx -V 2>&1` 查看编译参数）。创建 `/etc/nginx/cloudflare-realip.conf`，将 Cloudflare 官方 IPv4、IPv6 列表中的**每一个网段**各写成一行 `set_real_ip_from 网段;`。下面的 Bash 命令会生成并安装该文件；官方列表变更时重新生成并重载 Nginx。[IPv4 网段](https://www.cloudflare.com/ips-v4/) · [IPv6 网段](https://www.cloudflare.com/ips-v6/) · [Nginx Real IP 模块](https://nginx.org/en/docs/http/ngx_http_realip_module.html)
@@ -80,16 +80,21 @@ docker run -d --name keyflare --restart unless-stopped -p 127.0.0.1:5000:8080 \
        proxy_set_header Host $host;
        proxy_set_header X-Real-IP $remote_addr;
        proxy_set_header X-Forwarded-For $remote_addr;
+       proxy_set_header CF-Connecting-IP "";
+       proxy_set_header CF-Connecting-IPv6 "";
    }
    ```
 
-4. 运行 `sudo nginx -t && sudo nginx -s reload`。从已知公网出口的客户端，通过**启用了 Cloudflare 代理的域名**发起一次模型列表请求：
+   这个示例由 Nginx 验证 Cloudflare 来源，再通过 `X-Real-IP` 转发结果。如果 Nginx 的入口通过防火墙限定为 Cloudflare 回源网段，可移除两条清空 `CF-Connecting-*` 的指令以保留 Cloudflare 原始头，此时 KeyFlare 会优先使用有效的 `CF-Connecting-IP`。允许公网直连 Nginx 时，应保留清空指令，避免访客自行提供 Cloudflare 头。
+
+4. 在 KeyFlare 服务的环境中将 `KeyFlare__TrustedProxies__0` 设为面板中「连接来源 IP」所示的代理地址，再重启应用。原生同机部署通常是 `127.0.0.1`。如果容器通过宿主机的回环端口接收 Nginx 请求，容器看到的地址可能是 `172.17.0.1` 或 `::ffff:172.17.0.1`，此时填 `172.17.0.1`。对于 Docker Compose，把该变量放在服务的 `environment` 下，并将 Kestrel 端口仅发布到宿主机回环地址，避免客户端绕过 Nginx。
+5. 运行 `sudo nginx -t && sudo nginx -s reload`。从已知公网出口的客户端，通过**启用了 Cloudflare 代理的域名**发起一次模型列表请求。
 
    ```bash
    curl 'https://你的域名/v1/models' -H 'Authorization: Bearer <诱饵Key>'
    ```
 
-   打开管理面板中的对应调用，核对「原始请求头」里的 `X-Real-IP` 是否与客户端公网出口一致。如果这里显示 Cloudflare 边缘 IP，检查回源节点是否在已加载的可信网段内，以及 Cloudflare 是否传入了 `CF-Connecting-IP`。
+   打开管理面板中的新调用，核对「客户端 IP」是否与客户端公网出口一致。如果仍显示 Docker 网关或回环地址，核对可信代理配置和「原始请求头」里的 `X-Real-IP`。如果 `X-Real-IP` 显示 Cloudflare 边缘地址，检查可信回源网段是否已加载，以及 Cloudflare 是否传入了 `CF-Connecting-IP`。
 
 ### 从源码运行
 
@@ -105,6 +110,7 @@ dotnet run --project KeyFlare.csproj --urls http://127.0.0.1:5000
 | --- | --- | --- |
 | `ASPNETCORE_URLS` | Kestrel 监听地址，也可用启动参数 `--urls` 指定 | `http://127.0.0.1:5000` |
 | `KeyFlare__Database` | SQLite 文件路径，默认是应用内容根目录下的 `App_Data/keyflare.db` | Linux：`/var/lib/keyflare/keyflare.db`；Windows：`D:\KeyFlareData\keyflare.db` |
+| `KeyFlare__TrustedProxies__0` | 信任的直连代理 IP。默认空，可用 `__1`、`__2` 等添加地址 | `127.0.0.1` 或实际观测到的 Docker 网关地址 |
 
 Linux 可用 `export KeyFlare__Database=/var/lib/keyflare/keyflare.db`，PowerShell 可用 `$env:KeyFlare__Database = 'D:\KeyFlareData\keyflare.db'`，再启动应用。运行账户需要数据库目录的读写权限。更新发布文件时沿用同一数据库路径，即可继续使用已有密钥、管理密码、告警渠道和调用记录。数据库包含完整诱饵 Key、原始请求头及正文，应限制文件访问权限。
 
@@ -140,4 +146,4 @@ curl http://127.0.0.1:5000/v1/chat/completions \
   -d '{"model":"gpt-4o","messages":[{"role":"user","content":"hello"}]}'
 ```
 
-收到模拟回复后，在面板 **调用记录** 中点击刷新，再打开对应记录，可查看请求模型、输入文本、User-Agent、请求头、原始请求体及来源 IP。Cloudflare 边缘节点直连应用时，会分别记录连接地址和解析出的客户端地址。如果前面还有自建反向代理，应用看到的直连来源是该代理。
+收到模拟回复后，在面板 **调用记录** 中点击刷新，再打开对应记录，可查看请求模型、输入文本、User-Agent、请求头、原始请求体及来源 IP。对于 Cloudflare 边缘节点或配置过的可信代理，KeyFlare 优先解析有效的 `CF-Connecting-IP`。对于可信代理，其次读取有效的 `X-Real-IP`。其余情况下使用直连来源 IP。
